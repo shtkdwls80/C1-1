@@ -1,195 +1,185 @@
-// 개인 GitHub 아이디를 입력하세요. 예: const GITHUB_USERNAME = "octocat";
-const GITHUB_USERNAME = "shtkdwls80";
-
-const state = {
-  theme: localStorage.getItem("portfolio-theme") || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
-  projects: [],
-  projectStatus: "loading"
-};
+// ▼ 본인의 GitHub 아이디로 바꾸세요
+const GITHUB_USERNAME = "YOUR_GITHUB_ID";
+const TOP_BUTTON_AT = 300;
+const HEADER_CHANGE_AT = 60;
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => document.querySelectorAll(selector);
 
-const themeToggle = $("#themeToggle");
-const menuToggle = $("#menuToggle");
-const navLinks = $("#navLinks");
-const projectsGrid = $("#projectsGrid");
-const projectCount = $("#projectCount");
-const backToTop = $("#backToTop");
-const siteHeader = $(".site-header");
+// 화면을 바꾸는 값은 state 한곳에서 관리
+const state = { theme: "dark", menuOpen: false, filter: "all", status: "loading", repos: [] };
+try { state.theme = localStorage.getItem("theme") || "dark"; } catch {}
 
+/* ---------- 렌더 함수: state를 화면에 반영 (여기서는 리스너를 등록하지 않음) ---------- */
 const renderTheme = () => {
+  const isDark = state.theme === "dark";
   document.documentElement.dataset.theme = state.theme;
-  themeToggle.setAttribute("aria-label", state.theme === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환");
-  localStorage.setItem("portfolio-theme", state.theme);
+  document.body.classList.toggle("dark", isDark);
+  $("#theme-btn").textContent = isDark ? "라이트" : "다크";
 };
 
-const renderMenu = (isOpen) => {
-  navLinks.classList.toggle("active", isOpen);
-  menuToggle.classList.toggle("active", isOpen);
-  menuToggle.setAttribute("aria-expanded", String(isOpen));
-  menuToggle.setAttribute("aria-label", isOpen ? "메뉴 닫기" : "메뉴 열기");
+const renderMenu = () => {
+  $("#menu").classList.toggle("active", state.menuOpen);
+  $(".header").classList.toggle("active", state.menuOpen);
+  $("#menu-btn").setAttribute("aria-expanded", state.menuOpen);
 };
 
-themeToggle.addEventListener("click", () => {
+const renderScroll = () => {
+  const max = document.documentElement.scrollHeight - window.innerHeight;
+  $(".header").classList.toggle("scrolled", window.scrollY >= HEADER_CHANGE_AT);
+  $("#top-btn").classList.toggle("show", window.scrollY >= TOP_BUTTON_AT);
+  $("#progress").value = max > 0 ? (window.scrollY / max) * 100 : 0;
+};
+
+const renderFilter = () => {
+  $$(".filter").forEach((button) => {
+    button.classList.toggle("selected", button.dataset.filter === state.filter);
+  });
+  $$(".case").forEach((card) => {
+    card.classList.toggle("hidden", state.filter !== "all" && card.dataset.category !== state.filter);
+  });
+};
+
+// 외부에서 온 글자가 HTML로 실행되지 않게 바꿔 줌
+const escapeHTML = (text) => {
+  const div = document.createElement("div");
+  div.textContent = text;
+  return div.innerHTML;
+};
+
+const renderProjects = () => {
+  const { status, repos } = state;
+  let message = "";
+  if (status === "loading") message = "로딩 중...";
+  if (status === "error") message = "프로젝트를 불러올 수 없습니다";
+  if (status === "success" && repos.length === 0) message = "표시할 프로젝트가 없습니다";
+
+  $("#status").textContent = message;
+  $("#retry-btn").hidden = status !== "error";
+  $("#project-list").innerHTML = repos.map(({ name, description, language, stargazers_count: stars, html_url: url }) => `
+    <article class="card">
+      <h3><a href="${url}" target="_blank" rel="noopener">${escapeHTML(name)}</a></h3>
+      <p>${escapeHTML(description || "설명이 없습니다.")}</p>
+      <p>${escapeHTML(language || "기타")}, ★ ${stars}</p>
+    </article>`).join("");
+};
+
+/* ---------- GitHub API ---------- */
+const loadProjects = async () => {
+  Object.assign(state, { status: "loading", repos: [] });
+  renderProjects();
+  try {
+    const response = await fetch(`https://api.github.com/users/${GITHUB_USERNAME}/repos?sort=updated&per_page=9`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`); // 403, 404 포함
+    const data = await response.json();
+    Object.assign(state, { status: "success", repos: data.filter(({ fork }) => !fork) });
+  } catch (error) {
+    console.error(error);
+    state.status = "error";
+  }
+  renderProjects();
+};
+
+/* ---------- 이벤트: 처음에 한 번만 등록 ---------- */
+$("#theme-btn").addEventListener("click", () => {
   state.theme = state.theme === "dark" ? "light" : "dark";
+  try { localStorage.setItem("theme", state.theme); } catch {}
   renderTheme();
 });
 
-menuToggle.addEventListener("click", () => {
-  renderMenu(!navLinks.classList.contains("active"));
+$("#menu-btn").addEventListener("click", () => {
+  state.menuOpen = !state.menuOpen;
+  renderMenu();
 });
 
-$$(".nav-links a").forEach((link) => {
-  link.addEventListener("click", () => renderMenu(false));
+// 이벤트 위임: 부모에 한 번만 연결
+$("#menu").addEventListener("click", (event) => {
+  if (!event.target.closest("a")) return;
+  state.menuOpen = false;
+  renderMenu();
 });
 
-document.addEventListener("click", (event) => {
-  if (!navLinks.contains(event.target) && !menuToggle.contains(event.target)) renderMenu(false);
+$(".filters").addEventListener("click", (event) => {
+  const button = event.target.closest(".filter");
+  if (!button) return;
+  state.filter = button.dataset.filter;
+  renderFilter();
 });
 
-const renderScrollState = () => {
-  const scrollY = window.scrollY;
-  siteHeader.classList.toggle("scrolled", scrollY >= 60);
-  backToTop.classList.toggle("visible", scrollY >= 300);
+const modal = $("#modal");
+$("#projects").addEventListener("click", (event) => {
+  const card = event.target.closest(".case");
+  if (!card) return;
+  $("#modal-title").textContent = card.textContent;
+  $("#modal-body").textContent = card.dataset.body;
+  modal.showModal();
+});
+$("#modal-close").addEventListener("click", () => modal.close());
+
+// 마우스 위치에 따른 카드 회전 (터치 제외)
+const resetTilt = () => $$(".card").forEach((card) => card.classList.remove("tilt-left", "tilt-right"));
+$("#projects").addEventListener("pointermove", (event) => {
+  resetTilt();
+  const card = event.target.closest(".card");
+  if (!card || event.pointerType !== "mouse") return;
+  const { left, width } = card.getBoundingClientRect();
+  card.classList.add(event.clientX < left + width / 2 ? "tilt-left" : "tilt-right");
+});
+$("#projects").addEventListener("pointerleave", resetTilt);
+
+window.addEventListener("scroll", renderScroll);
+$("#top-btn").addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+$("#retry-btn").addEventListener("click", loadProjects);
+
+/* ---------- 폼 검증 ---------- */
+const fields = $$("#contact-form input, #contact-form textarea");
+const validate = (field) => {
+  const value = field.value.trim();
+  let error = "";
+  if (!value) error = "필수 입력 항목입니다.";
+  else if (field.id === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+    error = "이메일 형식이 올바르지 않습니다. 예: name@example.com";
+  }
+  $(`#${field.id}-error`).textContent = error;
+  field.classList.toggle("invalid", Boolean(error));
+  return !error;
 };
-window.addEventListener("scroll", renderScrollState, { passive: true });
-renderScrollState();
+fields.forEach((field) => {
+  field.addEventListener("input", () => {
+    validate(field);
+    $("#form-result").textContent = "";
+  });
+});
+$("#contact-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if ([...fields].map(validate).includes(false)) return;
+  event.target.reset();
+  $("#form-result").textContent = "입력이 확인되었습니다. 감사합니다! (연습용 폼이라 실제 전송은 되지 않습니다.)";
+});
 
-backToTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
-
-const observer = new IntersectionObserver((entries, currentObserver) => {
-  entries.forEach((entry) => {
-    if (entry.isIntersecting) {
-      entry.target.classList.add("is-visible");
-      currentObserver.unobserve(entry.target);
-    }
+/* ---------- 스크롤 등장 애니메이션, 숫자 카운터 ---------- */
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(({ isIntersecting, target }) => {
+    if (!isIntersecting) return;
+    target.classList.add("visible");
+    observer.unobserve(target);
   });
 }, { threshold: 0.2 });
-$$(".reveal").forEach((element) => observer.observe(element));
+$$(".reveal").forEach((el) => observer.observe(el));
 
-const renderProjects = () => {
-  projectsGrid.setAttribute("aria-busy", state.projectStatus === "loading" ? "true" : "false");
-
-  if (state.projectStatus === "loading") {
-    projectsGrid.innerHTML = '<div class="loading-state"><span class="spinner"></span><p>프로젝트를 불러오는 중입니다...</p></div>';
-    projectCount.textContent = "불러오는 중";
-    return;
-  }
-
-  if (state.projectStatus === "error") {
-    projectsGrid.innerHTML = '<div class="error-state"><strong>프로젝트를 불러올 수 없습니다.</strong><p>GitHub 아이디와 네트워크 상태를 확인한 뒤 다시 시도해 주세요.</p><button class="retry-button" id="retryProjects" type="button">다시 시도</button></div>';
-    projectCount.textContent = "불러오기 실패";
-    $("#retryProjects").addEventListener("click", loadProjects);
-    return;
-  }
-
-  if (state.projects.length === 0) {
-    projectsGrid.innerHTML = '<div class="empty-state"><strong>표시할 프로젝트가 없습니다.</strong><p>GitHub에 공개 저장소를 추가하면 이곳에 표시됩니다.</p></div>';
-    projectCount.textContent = "저장소 0개";
-    return;
-  }
-
-  const projectCards = state.projects
-    .filter(({ fork }) => !fork)
-    .map(({ name, description, html_url, stargazers_count, language, visibility }) => `
-      <article class="project-card">
-        <div class="project-top"><span class="repo-icon" aria-hidden="true">⌘</span><span class="repo-visibility">${visibility === "public" ? "PUBLIC" : "REPOSITORY"}</span></div>
-        <h3>${escapeHTML(name)}</h3>
-        <p>${escapeHTML(description || "저장소 설명이 등록되지 않았습니다.")}</p>
-        <div class="project-meta">
-          <span>${language ? `<i class="language-dot"></i>${escapeHTML(language)}` : "언어 미지정"}</span>
-          <span>★ ${stargazers_count}</span>
-          <a class="repo-link" href="${html_url}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHTML(name)} 저장소 열기">보기 ↗</a>
-        </div>
-      </article>`).join("");
-
-  projectsGrid.innerHTML = projectCards || '<div class="empty-state"><strong>표시할 프로젝트가 없습니다.</strong><p>포크한 저장소 외에 공개 저장소를 추가해 주세요.</p></div>';
-  projectCount.textContent = `공개 저장소 ${state.projects.length}개`;
-};
-
-const escapeHTML = (value) => String(value).replace(/[&<>"']/g, (character) => ({
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;"
-}[character]));
-
-const loadProjects = async () => {
-  if (!GITHUB_USERNAME || GITHUB_USERNAME === "YOUR_GITHUB_USERNAME") {
-    state.projectStatus = "error";
-    renderProjects();
-    return;
-  }
-
-  state.projectStatus = "loading";
-  renderProjects();
-
-  try {
-    const response = await fetch(`https://api.github.com/users/${encodeURIComponent(GITHUB_USERNAME)}/repos?sort=updated&per_page=100`);
-    if (!response.ok) throw new Error(`GitHub API error: ${response.status}`);
-    const repositories = await response.json();
-    state.projects = repositories
-      .filter((repo) => !repo.archived)
-      .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
-    state.projectStatus = "success";
-    renderProjects();
-  } catch (error) {
-    console.error(error);
-    state.projectStatus = "error";
-    renderProjects();
-  }
-};
-
-const form = $("#contactForm");
-const formFields = {
-  name: { input: $("#name"), error: $("#nameError"), message: "이름을 입력해 주세요." },
-  email: { input: $("#email"), error: $("#emailError"), message: "올바른 이메일 주소를 입력해 주세요." },
-  message: { input: $("#message"), error: $("#messageError"), message: "메시지를 입력해 주세요." }
-};
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const validateField = (fieldName) => {
-  const field = formFields[fieldName];
-  const value = field.input.value.trim();
-  let errorMessage = "";
-
-  if (!value) errorMessage = fieldName === "email" ? "이메일을 입력해 주세요." : field.message;
-  else if (fieldName === "email" && !emailPattern.test(value)) errorMessage = field.message;
-
-  field.error.textContent = errorMessage;
-  field.input.classList.toggle("invalid", Boolean(errorMessage));
-  field.input.setAttribute("aria-invalid", String(Boolean(errorMessage)));
-  return !errorMessage;
-};
-
-Object.entries(formFields).forEach(([fieldName, field]) => {
-  field.input.addEventListener("input", () => {
-    validateField(fieldName);
-    $("#formFeedback").textContent = "";
-  });
+$$("[data-count]").forEach((el) => {
+  const goal = Number(el.dataset.count);
+  let current = 0;
+  el.textContent = current;
+  const timer = setInterval(() => {
+    current += 1;
+    el.textContent = current;
+    if (current >= goal) clearInterval(timer);
+  }, 1200 / goal);
 });
 
-form.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const validity = Object.keys(formFields).map(validateField);
-  if (validity.every(Boolean)) {
-    $("#formFeedback").textContent = "입력이 확인되었습니다. 실제 이메일 전송 기능은 아직 연결되지 않았습니다.";
-    form.reset();
-    Object.values(formFields).forEach(({ input, error }) => {
-      error.textContent = "";
-      input.classList.remove("invalid");
-      input.setAttribute("aria-invalid", "false");
-    });
-  } else {
-    $("#formFeedback").textContent = "입력 내용을 확인해 주세요.";
-  }
-});
-
-const currentYear = new Date().getFullYear();
-$("#year").textContent = currentYear;
-
-if (GITHUB_USERNAME !== "YOUR_GITHUB_USERNAME") {
-  $("#githubProfileLink").href = `https://github.com/${GITHUB_USERNAME}`;
-  $("#footerGithub").href = `https://github.com/${GITHUB_USERNAME}`;
-}
-
+/* ---------- 시작 ---------- */
+$("#github-link").href = `https://github.com/${GITHUB_USERNAME}`;
 renderTheme();
+renderScroll();
 loadProjects();
