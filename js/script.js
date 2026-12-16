@@ -158,13 +158,28 @@ $("#contact-form").addEventListener("submit", (event) => {
 });
 
 /* ---------- 스크롤 등장 애니메이션, 숫자 카운터 ---------- */
+// 스크롤 방향 기억: 올라갈 때는 효과를 반대로 보여 줌
+let lastY = window.scrollY;
+let goingUp = false;
+window.addEventListener("scroll", () => {
+  goingUp = window.scrollY < lastY;
+  lastY = window.scrollY;
+});
+
+// 화면에 들어오면 visible 추가, 벗어나면 제거 → 오갈 때마다 다시 재생
 const observer = new IntersectionObserver((entries) => {
-  entries.forEach(({ isIntersecting, target }) => {
-    if (!isIntersecting) return;
-    target.classList.add("visible");
-    observer.unobserve(target);
+  entries.forEach(({ intersectionRatio, intersectionRect, target }) => {
+    const isShown = intersectionRatio >= 0.2 || intersectionRect.height >= window.innerHeight * 0.9;
+    if (isShown === target.classList.contains("visible")) return;
+    if (isShown) {
+      target.classList.add("reset");           // 시작 위치를 즉시 맞춤
+      target.classList.toggle("up", goingUp);  // 올라가는 중이면 반대쪽에서 등장
+      void target.offsetWidth;
+      target.classList.remove("reset");
+    }
+    target.classList.toggle("visible", isShown);
   });
-}, { threshold: 0.2 });
+}, { threshold: [0, 0.2, 0.5] });
 $$(".reveal").forEach((el) => observer.observe(el));
 
 $$("[data-count]").forEach((el) => {
